@@ -1,4 +1,3 @@
-
 export type Language = 'en' | 'nl';
 
 export interface CargoRequest {
@@ -105,15 +104,12 @@ export type UserRole = 'admin' | 'user';
 export interface User {
   id: string;
   email: string;
-  name: string;
-  company: string;
-  role: UserRole;
-  password?: string;
+  full_name: string;
+  company_name?: string;
+  role?: UserRole;
   phone?: string;
-  joinedAt: string;
-  subscriptionPlan?: 'free' | 'pro' | 'enterprise';
-  emailVerified: boolean; 
-  verificationCode?: string; 
+  created_at?: string;
+  subscription_status: 'inactive' | 'pro' | 'enterprise';
   status?: 'active' | 'suspended';
 }
 

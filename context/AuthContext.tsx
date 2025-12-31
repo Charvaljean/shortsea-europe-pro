@@ -1,83 +1,111 @@
-
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, AuthContextType } from '../types';
-import { storageService } from '../services/storageService';
+import { 
+  signUp, 
+  signIn, 
+  signOut, 
+  getCurrentUser, 
+  getUserProfile, 
+  updateUserProfile 
+} from '../services/authService';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
 
-  // Check for active session on load
+  // 🔄 Load Supabase session on startup
   useEffect(() => {
-    const session = localStorage.getItem('shortsea_session');
-    if (session) {
-      setUser(JSON.parse(session));
-    }
+    const loadUser = async () => {
+      const supabaseUser = await getCurrentUser();
+      if (supabaseUser) {
+        const profile = await getUserProfile(supabaseUser.id);
+        if (profile.success) {
+          setUser(profile.profile);
+        }
+      }
+    };
+    loadUser();
   }, []);
 
-  const login = async (email: string, pass: string) => {
-    const result = storageService.loginUser(email, pass);
-    
-    if (result.user) {
-      // PRO-UPGRADE: Transfer guest items from this session to the real user account
-      storageService.claimGuestData(result.user.id, result.user.name, result.user.company);
-      
-      setUser(result.user);
-      localStorage.setItem('shortsea_session', JSON.stringify(result.user));
-      return { success: true };
-    } else {
-      // Corrected access: result.error instead of undefined error property
-      if (result.error === 'unverified') {
-          return { success: false, error: 'Email not verified' };
+  // 🔐 Login
+  const login = async (email: string, password: string) => {
+    const result = await signIn({ email, password });
+
+    if (result.success && result.user) {
+      const profile = await getUserProfile(result.user.id);
+      if (profile.success) {
+        setUser(profile.profile);
+        return { success: true };
       }
-      return { success: false, error: 'Invalid credentials' };
     }
+
+    return { success: false, error: result.error };
   };
 
-  const register = async (data: Partial<User>, pass: string) => {
-    try {
-      // Create user but do NOT login automatically
-      // Instead, we require email verification
-      const newUser = storageService.saveUser(data, pass);
-      
-      // Return specific flag indicating verification is needed
-      return { success: true, requiresVerification: true, email: newUser.email };
-    } catch (e) {
-      return { success: false };
+  // 🆕 Register
+  const register = async (data: {
+    email: string;
+    password: string;
+    fullName: string;
+    companyName?: string;
+  }) => {
+    const result = await signUp(data);
+
+    if (result.success && result.user) {
+      const profile = await getUserProfile(result.user.id);
+      if (profile.success) {
+        setUser(profile.profile);
+      }
+      return { success: true };
     }
+
+    return { success: false, error: result.error };
   };
 
-  const logout = () => {
+  // 🚪 Logout
+  const logout = async () => {
+    await signOut();
     setUser(null);
-    localStorage.removeItem('shortsea_session');
   };
 
-  const updateUser = (data: Partial<User>) => {
+  // 🔄 Update profile
+  const updateUser = async (updates: Partial<User>) => {
+    if (!user) return;
+
+    const result = await updateUserProfile(user.id, updates);
+    if (result.success) {
+      setUser(result.profile);
+    }
+  };
+
+  // 👑 Update subscription (Pro upgrade)
+  const updateSubscription = (status: 'inactive' | 'pro' | 'enterprise') => {
     if (user) {
-        const updatedUser = { ...user, ...data };
-        setUser(updatedUser);
-        localStorage.setItem('shortsea_session', JSON.stringify(updatedUser));
+      setUser({ ...user, subscription_status: status });
     }
   };
 
   return (
-    <AuthContext.Provider value={{
-      user,
-      login,
-      register,
-      logout,
-      updateUser,
-      isAuthenticated: !!user,
-      isAdmin: user?.role === 'admin'
-    }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        register,
+        logout,
+        updateUser,
+        updateSubscription,
+        isAuthenticated: !!user,
+        isAdmin: user?.role === 'admin'
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
 };
 
 export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error("useAuth must be used within AuthProvider");
-  return context;
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
+  return ctx;
 };
